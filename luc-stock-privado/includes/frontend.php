@@ -5,21 +5,51 @@ namespace LUC\StockPrivado;
 defined('ABSPATH') || exit;
 
 /**
- * Carga los estilos base del plugin.
+ * Carga los estilos base del plugin y el JavaScript que recuerda el
+ * producto de origen antes de ir a la página de acceso.
  *
- * Se pueden desactivar con el filtro luc_stock_cargar_css.
+ * Los estilos se pueden desactivar con el filtro luc_stock_cargar_css.
+ * El JavaScript se puede desactivar con luc_stock_cargar_js.
  */
 function enqueue_assets()
 {
-    if (! apply_filters('luc_stock_cargar_css', true)) {
+    if (apply_filters('luc_stock_cargar_css', true)) {
+        wp_enqueue_style(
+            'luc-stock-privado',
+            LUC_SP_URL . 'assets/stock-privado.css',
+            [],
+            LUC_SP_VERSION
+        );
+    }
+
+    if (! apply_filters('luc_stock_cargar_js', true)) {
         return;
     }
 
-    wp_enqueue_style(
-        'luc-stock-privado',
-        LUC_SP_URL . 'assets/stock-privado.css',
+    /*
+     * Este script se carga en todo el frontend porque también debe
+     * ejecutarse en la página de login personalizada, no solo en la
+     * página del producto.
+     */
+    wp_enqueue_script(
+        'luc-stock-privado-js',
+        LUC_SP_URL . 'assets/stock-privado.js',
         [],
-        LUC_SP_VERSION
+        LUC_SP_VERSION,
+        true
+    );
+
+    /*
+     * Pasamos el nombre y la duración de la cookie para no duplicar
+     * valores entre PHP y JavaScript.
+     */
+    wp_localize_script(
+        'luc-stock-privado-js',
+        'lucStockPrivado',
+        [
+            'cookieName'   => LUC_SP_COOKIE_DESTINO,
+            'cookieMaxAge' => LUC_SP_DESTINO_TTL,
+        ]
     );
 }
 
@@ -32,6 +62,7 @@ function enqueue_assets()
  * - texto_invitado:  Mensaje mostrado a los visitantes sin sesión.
  * - enlace_login:    "si" muestra el enlace "Iniciar sesión".
  * - enlace_registro: "si" muestra el enlace "Registrarse".
+ * - url_login:       URL personalizada para el enlace de inicio de sesión.
  * - url_registro:    URL personalizada para el enlace de registro.
  * - texto_login:     Texto del enlace de inicio de sesión.
  * - texto_registro:  Texto del enlace de registro.
@@ -47,6 +78,7 @@ function render_shortcode($atts = [])
             'texto_invitado'  => 'Inicia sesión o regístrate para ver stock disponible',
             'enlace_login'    => 'si',
             'enlace_registro' => 'si',
+            'url_login'       => '',
             'url_registro'    => '',
             'texto_login'     => 'Iniciar sesión',
             'texto_registro'  => 'Registrarse',
@@ -120,6 +152,7 @@ function render_shortcode($atts = [])
      * definir y pueda comprobar los enlaces con null.
      */
     $producto_id = $producto->get_id();
+    $destino = '';
     $texto_invitado = '';
     $texto_login = '';
     $texto_registro = '';
@@ -147,7 +180,9 @@ function render_shortcode($atts = [])
         );
 
         /*
-         * URL de vuelta después de iniciar sesión o registrarse.
+         * URL de vuelta después de iniciar sesión. Solo el enlace de
+         * acceso conserva este destino; el enlace de registro sigue su
+         * flujo normal.
          * Si el producto no tiene permalink, usamos la portada.
          */
         $destino = get_permalink($producto_id);
@@ -156,11 +191,20 @@ function render_shortcode($atts = [])
         /*
          * Enlace de inicio de sesión.
          *
-         * wp_login_url() recibe la URL de destino: después de introducir
-         * las credenciales, WordPress devuelve al usuario al producto.
+         * obtener_url_login() usa wp_login_url() o la URL personalizada
+         * indicada en url_login. En ambos casos añade el producto actual
+         * como destino. Además del redirect_to estándar, el plugin guarda
+         * el destino en una cookie para que funcione también con páginas
+         * de login personalizadas que no lean ese parámetro.
          */
         if (atributo_es_si($atts['enlace_login'])) {
-            $url_login = wp_login_url($destino);
+            $url_login_personalizada = trim((string) $atts['url_login']);
+
+            $url_login = obtener_url_login(
+                $destino,
+                $url_login_personalizada,
+                $producto
+            );
 
             $texto_login = (string) apply_filters(
                 'luc_stock_texto_login',
@@ -185,7 +229,6 @@ function render_shortcode($atts = [])
             || '' !== $url_registro_personalizada
         ) {
             $url_registro = obtener_url_registro(
-                $destino,
                 $url_registro_personalizada
             );
 
@@ -221,6 +264,63 @@ function render_shortcode($atts = [])
 }
 
 /**
+ * Devuelve la URL del formulario de inicio de sesión.
+ *
+ * Por defecto usa wp_login_url(), que respeta el filtro login_url y,
+ * por tanto, también funciona con plugins que sustituyen la página de
+ * acceso. Si se indica url_login, se usa esa URL personalizada.
+ *
+ * En ambos casos se añaden tres parámetros:
+ * 1. redirect_to:      parámetro estándar que entiende wp-login.php y
+ *                      muchos formularios de acceso personalizados.
+ * 2. luc_stock_destino: lo lee assets/stock-privado.js en la página de
+ *                      login para guardar el producto de origen en una
+ *                      cookie, incluso si el formulario ignora
+ *                      redirect_to.
+ * 3. luc_stock_login:  marca que la visita viene del enlace de acceso
+ *                      del producto. El JavaScript solo guarda el
+ *                      destino si encuentra esta marca, para no
+ *                      reaccionar a otros enlaces ni a páginas que
+ *                      reciban luc_stock_destino por casualidad.
+ *
+ * @param string          $destino       URL a la que volver tras el login.
+ * @param string          $personalizada URL indicada en el shortcode.
+ * @param \WC_Product|null $producto      Producto actual.
+ * @return string
+ */
+function obtener_url_login($destino, $personalizada = '', $producto = null)
+{
+    $personalizada = trim((string) $personalizada);
+
+    $url = '' !== $personalizada ? $personalizada : wp_login_url($destino);
+
+    if ('' !== $destino) {
+        $url = add_query_arg(
+            [
+                'redirect_to'       => $destino,
+                'luc_stock_destino' => $destino,
+                'luc_stock_login'   => '1',
+            ],
+            $url
+        );
+    }
+
+    /**
+     * Permite cambiar la URL final del enlace de acceso.
+     *
+     * @param string          $url       URL final.
+     * @param string          $destino   URL de vuelta.
+     * @param \WC_Product|null $producto Producto actual.
+     */
+    return (string) apply_filters(
+        'luc_stock_url_login',
+        $url,
+        $destino,
+        $producto
+    );
+}
+
+/**
  * Devuelve la URL del formulario de registro.
  *
  * Orden de prioridad:
@@ -233,16 +333,21 @@ function render_shortcode($atts = [])
  *    oculta el enlace para no enviar al visitante a una página sin
  *    formulario de registro.
  *
- * @param string $destino       URL a la que volver tras el registro nativo.
+ * El enlace de registro no guarda el producto de origen ni añade
+ * parámetros de vuelta: solo el enlace de inicio de sesión conserva el
+ * destino. El registro sigue el flujo normal de WooCommerce o de
+ * WordPress.
+ *
  * @param string $personalizada URL indicada en el shortcode.
  * @return string|null
  */
-function obtener_url_registro($destino, $personalizada = '')
+function obtener_url_registro($personalizada = '')
 {
     $personalizada = trim((string) $personalizada);
+    $url = null;
 
     if ('' !== $personalizada) {
-        return $personalizada;
+        $url = $personalizada;
     }
 
     /*
@@ -250,23 +355,26 @@ function obtener_url_registro($destino, $personalizada = '')
      * "Mi cuenta" cuando esta opción está activada. No existe una URL
      * de registro separada, así que enlazamos a esa página.
      */
-    if ('yes' === get_option('woocommerce_enable_myaccount_registration')) {
+    if (
+        null === $url
+        && 'yes' === get_option('woocommerce_enable_myaccount_registration')
+    ) {
         $cuenta = wc_get_page_permalink('myaccount');
 
         if ($cuenta) {
-            return $cuenta;
+            $url = $cuenta;
         }
     }
 
     /*
-     * Registro nativo de WordPress. Añadimos redirect_to para que, tras
-     * crear la cuenta, el usuario vuelva al producto.
+     * Registro nativo de WordPress. No añadimos redirect_to: el enlace
+     * de registro no forma parte del flujo de vuelta al producto.
      */
-    if (get_option('users_can_register')) {
-        return add_query_arg('redirect_to', $destino, wp_registration_url());
+    if (null === $url && get_option('users_can_register')) {
+        $url = wp_registration_url();
     }
 
-    return null;
+    return $url;
 }
 
 /**

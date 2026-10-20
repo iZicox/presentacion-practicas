@@ -14,7 +14,12 @@ defined('ABSPATH') || exit;
  * Variables recibidas desde render_shortcode():
  * $clases, $producto_id, $estado, $icono, $etiqueta, $logueado,
  * $cantidad, $unidad_texto, $texto_estado, $texto_invitado,
- * $texto_login, $texto_registro, $url_login, $url_registro.
+ * $texto_login, $texto_registro, $url_login, $url_registro, $destino.
+ *
+ * $destino se guarda en data-luc-stock-destino solo en el enlace de
+ * inicio de sesión. El JavaScript del plugin lo usa para recordar el
+ * producto antes de ir a la página de acceso. El enlace de registro no
+ * guarda destino: sigue el flujo normal de registro.
  */
 ?>
 
@@ -66,6 +71,7 @@ defined('ABSPATH') || exit;
                                 <a
                                     class="luc-stock__enlace luc-stock__enlace--login"
                                     href="<?php echo esc_url($url_login); ?>"
+                                    data-luc-stock-destino="<?php echo esc_url($destino); ?>"
                                 >
                                     <?php echo esc_html($texto_login); ?>
                                 </a>

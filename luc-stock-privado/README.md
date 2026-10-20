@@ -4,6 +4,10 @@ Plugin de WordPress + WooCommerce que muestra el inventario disponible de
 un producto **solo a usuarios con sesión iniciada**. A los visitantes les
 muestra un aviso con enlaces para **iniciar sesión** o **registrarse**.
 
+El enlace **Iniciar sesión** devuelve al visitante al producto desde el
+que accedió. El enlace **Registrarse** sigue el flujo normal de registro
+y no añade redirecciones de vuelta.
+
 Se inserta en la plantilla de página de producto con el shortcode:
 
 ```
@@ -33,14 +37,19 @@ pensados para aplicar CSS personalizado (por ejemplo, desde Elementor Pro).
    "Permitir a los clientes crear una cuenta en la página Mi cuenta" en
    **WooCommerce → Ajustes → Cuentas y privacidad**. Si usas una página de
    registro propia, pásala con el atributo `url_registro`.
-3. Edita la plantilla de la página de producto (con Elementor Pro o con el
+3. Si tu página de acceso no es `wp-login.php`, indica su URL con el
+   atributo `url_login`. Por ejemplo:
+   ```
+   [luc_stock_privado url_login="https://tusitio.com/acceder/"]
+   ```
+4. Edita la plantilla de la página de producto (con Elementor Pro o con el
    editor de plantillas del tema) y añade un widget **Shortcode** donde
    quieras mostrar el stock.
-4. Pega el shortcode:
+5. Pega el shortcode:
    ```
    [luc_stock_privado]
    ```
-5. Guarda, purga la caché si la tienes activada y prueba en una ventana de
+6. Guarda, purga la caché si la tienes activada y prueba en una ventana de
    incógnito: los enlaces solo se muestran a los visitantes sin sesión.
 
 Para un visitante sin sesión, el shortcode pinta:
@@ -70,11 +79,54 @@ DISPONIBILIDAD
 [luc_stock_privado enlace_registro="no"]
 [luc_stock_privado enlace_login="no"]
 [luc_stock_privado texto_login="Entrar" texto_registro="Crear cuenta"]
+[luc_stock_privado url_login="https://tusitio.com/acceder/"]
 [luc_stock_privado url_registro="https://tusitio.com/registro/"]
 ```
 
 En la tabla de [atributos del shortcode](#atributos-del-shortcode) tienes
 todas las opciones.
+
+### Volver al producto después del login
+
+Cuando un visitante está en el producto A y pulsa **Iniciar sesión**, el
+plugin quiere devolverlo al producto A después de autenticarse. Para ello:
+
+1. El enlace de acceso incluye el producto actual en `redirect_to`, que es
+   el parámetro estándar de WordPress.
+2. El enlace de acceso añade también `luc_stock_destino` y el JavaScript
+   del plugin guarda el producto en una cookie llamada
+   `luc_stock_destino`. El enlace de registro no añade este parámetro.
+3. Después de autenticarse, el plugin guarda ese destino en un transient
+   del usuario y lo usa para redirigir al producto. Esto funciona aunque
+   tu página de login personalizada no lea `redirect_to`.
+4. Si el formulario de acceso manda al usuario a Mi cuenta, al escritorio
+   o a otra página del front-end, el plugin lo redirige igualmente al
+   producto en la primera carga de página.
+
+El flujo funciona con:
+
+- `wp-login.php` y formularios que usan `wp_login_form()`.
+- La página **Mi cuenta** de WooCommerce.
+- Formularios personalizados que autentican con `wp_signon()` o con el
+  sistema de login de WordPress.
+
+No funciona si la página de login usa un sistema de autenticación
+completamente ajeno a WordPress que no crea la cookie de autenticación
+(`wp_set_auth_cookie()`).
+
+Solo el enlace **Iniciar sesión** activa este flujo. Si el visitante llega
+al login desde otro enlace o desde otra página, no hay cookie de destino y
+el plugin no lo redirige al producto. La cookie del destino dura 15
+minutos, el tiempo habitual para completar el acceso.
+
+Si usas una página de acceso personalizada, indica su URL con
+`url_login`, por ejemplo `/mi-cuenta/` si usas la página **Mi cuenta** de
+WooCommerce. Si tu página ya está registrada con el filtro `login_url` de
+WordPress, el plugin la usará automáticamente aunque no pongas
+`url_login`.
+
+La página de acceso debe estar en el mismo dominio que la tienda: el
+destino se guarda en una cookie de ese dominio.
 
 ## Atributos del shortcode
 
@@ -85,6 +137,7 @@ todas las opciones.
 | `texto_invitado` | `Inicia sesión o regístrate para ver stock disponible` | Mensaje para visitantes sin sesión |
 | `enlace_login` | `si` | `si` muestra el enlace "Iniciar sesión" |
 | `enlace_registro` | `si` | `si` muestra el enlace "Registrarse" |
+| `url_login` | vacío | URL personalizada de la página de acceso. Si está vacío se usa `wp_login_url()` |
 | `url_registro` | vacío | URL personalizada para el registro. Tiene prioridad sobre la detección automática y activa el enlace aunque `enlace_registro="no"` |
 | `texto_login` | `Iniciar sesión` | Texto del enlace de acceso |
 | `texto_registro` | `Registrarse` | Texto del enlace de registro |
@@ -96,6 +149,7 @@ Ejemplos:
 ```
 [luc_stock_privado]
 [luc_stock_privado texto_invitado="Para ver el stock, inicia sesión o crea una cuenta"]
+[luc_stock_privado url_login="https://tusitio.com/acceder/"]
 [luc_stock_privado url_registro="https://tusitio.com/registro/"]
 [luc_stock_privado texto_login="Entrar" texto_registro="Crear cuenta"]
 [luc_stock_privado enlace_registro="no"]
@@ -117,7 +171,7 @@ La estructura base en los dos casos (el visitante añade los enlaces):
             <span class="luc-stock__valor">
                 <span class="luc-stock__mensaje">Inicia sesión o regístrate para ver stock disponible</span>
                 <span class="luc-stock__acciones">
-                    <a class="luc-stock__enlace luc-stock__enlace--login" href="…">Iniciar sesión</a>
+                    <a class="luc-stock__enlace luc-stock__enlace--login" href="…" data-luc-stock-destino="…">Iniciar sesión</a>
                     <span class="luc-stock__separador" aria-hidden="true">·</span>
                     <a class="luc-stock__enlace luc-stock__enlace--registro" href="…">Registrarse</a>
                 </span>
@@ -177,9 +231,11 @@ add_filter('luc_stock_cargar_css', '__return_false');
 | `luc_stock_texto_login` | Cambiar el texto del enlace de acceso |
 | `luc_stock_texto_registro` | Cambiar el texto del enlace de registro |
 | `luc_stock_texto_estado` | Cambiar los textos de estado |
+| `luc_stock_url_login` | Cambiar la URL final del enlace de acceso |
 | `luc_stock_clases` | Añadir o quitar clases del contenedor |
 | `luc_stock_html` | Reemplazar por completo el HTML |
 | `luc_stock_cargar_css` | Activar o desactivar los estilos base |
+| `luc_stock_cargar_js` | Activar o desactivar el JavaScript que guarda el producto de origen |
 
 ## Notas
 
@@ -189,17 +245,23 @@ add_filter('luc_stock_cargar_css', '__return_false');
   como administrador verás el stock, no el aviso; prueba en una ventana de
   incógnito. En el editor de Elementor los enlaces tampoco son clicables:
   usa la vista previa.
-- El enlace "Iniciar sesión" usa `wp_login_url()` y vuelve al producto
-  después de acceder.
+- El enlace "Iniciar sesión" usa `wp_login_url()` por defecto y vuelve al
+  producto después de acceder. Si usas una página de acceso propia, indica
+  su URL con `url_login`; el plugin añade `redirect_to` y, además, guarda
+  el destino en una cookie para que funcione aunque tu formulario no lea
+  ese parámetro.
 - El enlace "Registrarse" lleva a la página **Mi cuenta** de WooCommerce
   cuando está activada la opción "Permitir a los clientes crear una cuenta
   en la página Mi cuenta" (WooCommerce → Ajustes → Cuentas y privacidad)
   o, si no, al registro nativo de WordPress. Si no hay ningún registro
   disponible y no se indica una URL propia en `url_registro`, el enlace
-  se oculta.
-- Tras registrarse en WooCommerce, el usuario queda en Mi cuenta. Si se
-  usa el registro nativo de WordPress, se añade `redirect_to` para volver
-  al producto.
+  se oculta. Este enlace no guarda el destino ni devuelve al producto;
+  solo el enlace "Iniciar sesión" lo hace.
+- El flujo de vuelta al producto necesita que el formulario de acceso use
+  la autenticación de WordPress (`wp_signon()`, `wp-login.php` o el
+  formulario de Mi cuenta de WooCommerce). Un sistema de login externo
+  que no cree la cookie de autenticación de WordPress no podrá
+  redirigir al producto.
 - Con caché de página completa (WP Rocket, LiteSpeed, APO de Cloudflare),
   excluye a los usuarios con sesión de la caché para no servirles la
   versión de visitante.
