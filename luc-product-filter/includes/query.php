@@ -39,7 +39,7 @@ function build_range_clause(array $definition, array $value)
     ];
 }
 
-function build_checkbox_clause(array $definition, array $value)
+function build_terms_clause(array $definition, array $value)
 {
     if (empty($value)) {
         return null;
@@ -72,7 +72,8 @@ function build_filter_clauses(array $definitions, array $values)
                 break;
 
             case 'checkbox':
-                $clause = build_checkbox_clause(
+            case 'dropdown':
+                $clause = build_terms_clause(
                     $definition,
                     $values[$key]
                 );

@@ -42,6 +42,30 @@ function filter_action_url()
     return wc_get_page_permalink('shop');
 }
 
+function term_options($taxonomy, array $selected)
+{
+    $options = attribute_terms($taxonomy, true);
+
+    /*
+     * Mantener visibles las opciones seleccionadas,
+     * incluso si actualmente no tienen productos.
+     */
+    foreach (attribute_terms($taxonomy, false) as $term) {
+        if (
+            in_array($term->slug, $selected, true)
+            && ! in_array(
+                $term->term_id,
+                array_column($options, 'term_id'),
+                true
+            )
+        ) {
+            $options[] = $term;
+        }
+    }
+
+    return $options;
+}
+
 function build_form_controls(array $definitions, array $values)
 {
     $controls = [];
@@ -97,30 +121,11 @@ function build_form_controls(array $definitions, array $values)
                 break;
 
             case 'checkbox':
-                $options = attribute_terms(
+            case 'dropdown':
+                $options = term_options(
                     $definition['taxonomy'],
-                    true
+                    $values[$key]
                 );
-
-                /*
-                 * Mantener visibles las opciones seleccionadas,
-                 * incluso si actualmente no tienen productos.
-                 */
-                foreach (
-                    attribute_terms($definition['taxonomy'], false)
-                    as $term
-                ) {
-                    if (
-                        in_array($term->slug, $values[$key], true)
-                        && ! in_array(
-                            $term->term_id,
-                            array_column($options, 'term_id'),
-                            true
-                        )
-                    ) {
-                        $options[] = $term;
-                    }
-                }
 
                 if (empty($options)) {
                     continue 2;

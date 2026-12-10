@@ -84,6 +84,49 @@ jQuery(function ($) {
         });
     });
 
+    /*
+     * Desplegable con casillas: actualiza el resumen y se
+     * cierra al hacer clic fuera o pulsar Escape.
+     */
+    $('[data-luc-dropdown]').each(function () {
+        const $dropdown = $(this);
+        const $details = $dropdown.find('details');
+        const $value = $dropdown.find('.luc-dropdown__value');
+
+        function updateSummary() {
+            const count = $dropdown
+                .find('input[type="checkbox"]:checked')
+                .length;
+
+            if (count === 0) {
+                $value.text('Todas');
+            } else if (count === 1) {
+                $value.text('1 seleccionada');
+            } else {
+                $value.text(count + ' seleccionadas');
+            }
+        }
+
+        $dropdown.on('change', 'input[type="checkbox"]', updateSummary);
+
+        $details.on('keydown', function (event) {
+            if (event.key !== 'Escape' || !this.open) {
+                return;
+            }
+
+            this.open = false;
+            $dropdown.find('summary').trigger('focus');
+        });
+    });
+
+    $(document).on('click', function (event) {
+        $('[data-luc-dropdown] details[open]').each(function () {
+            if (!$.contains(this, event.target)) {
+                this.open = false;
+            }
+        });
+    });
+
     $('.luc-filters').on('submit', function () {
         /*
          * No enviar límites vacíos si el usuario

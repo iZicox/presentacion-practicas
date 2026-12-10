@@ -19,7 +19,7 @@ function filter_definitions()
         ],
 
         'regulacion' => [
-            'type'     => 'checkbox',
+            'type'     => 'dropdown',
             'label'    => 'Regulación',
             'taxonomy' => 'pa_regulacion',
             'param'    => 'regulacion',

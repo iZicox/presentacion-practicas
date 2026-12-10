@@ -71,6 +71,7 @@ function read_filter_values(array $definitions)
                 break;
 
             case 'checkbox':
+            case 'dropdown':
                 $values[$key] = selected_slugs(
                     request_value($definition['param'])
                 );
