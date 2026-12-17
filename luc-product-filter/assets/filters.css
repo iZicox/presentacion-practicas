@@ -70,15 +70,38 @@
     font-weight: 600;
 }
 
-.luc-range__summary {
-    margin-bottom: 16px;
-}
-
 .luc-range__slider {
     /* Deja aire para que el contorno de foco no lo recorte el panel. */
     margin: 0 16px 20px;
 }
 
+.luc-range__fields {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.luc-range__field {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.luc-range__field-label {
+    font-size: 0.875em;
+}
+
+.luc-range__input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+}
+
+.luc-range__field-separator {
+    padding-bottom: 8px;
+}
 
 .luc-checkbox__options {
     display: flex;

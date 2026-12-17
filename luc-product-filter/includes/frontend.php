@@ -69,6 +69,7 @@ function term_options($taxonomy, array $selected)
 function build_form_controls(array $definitions, array $values)
 {
     $controls = [];
+    $scope = current_archive_scope();
 
     foreach ($definitions as $key => $definition) {
         if (! taxonomy_exists($definition['taxonomy'])) {
@@ -81,7 +82,7 @@ function build_form_controls(array $definitions, array $values)
 
         switch ($definition['type']) {
             case 'range':
-                $bounds = range_bounds($definition['taxonomy']);
+                $bounds = range_bounds($definition['taxonomy'], $scope);
 
                 if (null === $bounds) {
                     continue 2;

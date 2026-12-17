@@ -6,9 +6,6 @@ jQuery(function ($) {
         const $minInput = $control.find('.luc-range__min');
         const $maxInput = $control.find('.luc-range__max');
 
-        const $minLabel = $control.find('.luc-range__min-label');
-        const $maxLabel = $control.find('.luc-range__max-label');
-
         const rangeMin = Number($control.attr('data-min'));
         const rangeMax = Number($control.attr('data-max'));
         const step = Number($control.attr('data-step'));
@@ -21,19 +18,40 @@ jQuery(function ($) {
             $control.attr('data-current-max')
         );
 
-        function updateValues(values) {
-            $minInput.val(values[0]);
-            $maxInput.val(values[1]);
-
-            $minLabel.text(values[0]);
-            $maxLabel.text(values[1]);
-        }
-
         if (
             typeof $.fn.slider !== 'function'
             || rangeMin === rangeMax
         ) {
             return;
+        }
+
+        function setInput(index, value) {
+            const $input = index === 0 ? $minInput : $maxInput;
+
+            $input.val(value);
+        }
+
+        /*
+         * Ajusta un valor a los límites del slider y evita
+         * que los dos handles se crucen.
+         */
+        function clampValue(index, value) {
+            const values = $slider.slider('values');
+
+            let result = Math.min(Math.max(value, rangeMin), rangeMax);
+
+            if (index === 0) {
+                result = Math.min(result, values[1]);
+            } else {
+                result = Math.max(result, values[0]);
+            }
+
+            return result;
+        }
+
+        function moveHandle(index, value) {
+            // El evento change programático se ignora más abajo.
+            $slider.slider('values', index, value);
         }
 
         $slider.slider({
@@ -44,14 +62,71 @@ jQuery(function ($) {
             values: [currentMin, currentMax],
 
             slide: function (event, ui) {
-                updateValues(ui.values);
+                setInput(
+                    ui.handleIndex,
+                    ui.values[ui.handleIndex]
+                );
             },
 
             change: function (event, ui) {
-                if (event.originalEvent) {
-                    updateValues(ui.values);
+                // Solo interesa el movimiento real del usuario.
+                if (!event.originalEvent) {
+                    return;
                 }
+
+                setInput(
+                    ui.handleIndex,
+                    ui.values[ui.handleIndex]
+                );
             }
+        });
+
+        /*
+         * Al escribir se mueve el slider, pero no se reescribe
+         * el campo para no interrumpir la escritura.
+         */
+        $control.on('input', '.luc-range__input', function () {
+            const index = this === $minInput[0] ? 0 : 1;
+            const raw = this.value.trim();
+
+            if (!/^\d+$/.test(raw)) {
+                return;
+            }
+
+            moveHandle(index, clampValue(index, parseInt(raw, 10)));
+        });
+
+        /*
+         * Al confirmar el campo se normaliza el valor dentro
+         * de los límites. Un campo vacío quita ese límite.
+         */
+        $control.on('change', '.luc-range__input', function () {
+            const index = this === $minInput[0] ? 0 : 1;
+            const raw = this.value.trim();
+
+            if (raw === '') {
+                moveHandle(
+                    index,
+                    index === 0 ? rangeMin : rangeMax
+                );
+                return;
+            }
+
+            const number = parseInt(raw, 10);
+
+            if (isNaN(number)) {
+                $(this).val('');
+                moveHandle(
+                    index,
+                    index === 0 ? rangeMin : rangeMax
+                );
+                return;
+            }
+
+            const value = clampValue(index, number);
+
+            $(this).val(value);
+            moveHandle(index, value);
         });
     });
 
