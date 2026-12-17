@@ -2,7 +2,7 @@
 /**
  * Plugin Name: LUC Stock Privado
  * Description: Muestra el inventario disponible de un producto solo a usuarios con sesión iniciada. A los visitantes les muestra un aviso con enlaces para iniciar sesión o registrarse y, después de iniciar sesión desde el producto, los devuelve al producto. Se inserta en la página de producto con el shortcode [luc_stock_privado]. La estructura base del HTML se comparte en ambos casos, con clases modificadoras para aplicar CSS personalizado (por ejemplo, desde Elementor Pro).
- * Version: 1.2.1
+ * Version: 1.4.0
  * Requires PHP: 7.4
  * Author: Leds Universal Components
  */
@@ -13,7 +13,17 @@ defined('ABSPATH') || exit;
 
 define('LUC_SP_PATH', plugin_dir_path(__FILE__));
 define('LUC_SP_URL', plugin_dir_url(__FILE__));
-define('LUC_SP_VERSION', '1.2.1');
+define('LUC_SP_VERSION', '1.4.0');
+
+/*
+ * API del sistema de inventario. Al final se añade el SKU del producto.
+ * Se puede cambiar en wp-config.php (por ejemplo, para pruebas en local).
+ * El token se define allí como LUC_SP_API_TOKEN. Ver includes/fuente-api.php.
+ */
+defined('LUC_SP_API_URL') || define(
+    'LUC_SP_API_URL',
+    'https://backend-sistema-inventario.lifud-iberia.workers.dev/api/wordpress/stock/sku/'
+);
 
 /*
  * Datos del flujo de vuelta después del login:
@@ -33,12 +43,16 @@ define('LUC_SP_DESTINO_PENDIENTE_TTL', 5 * MINUTE_IN_SECONDS);
  * - stock.php:    consulta de producto, cantidad disponible y estados.
  * - icons.php:    iconos SVG que acompañan al mensaje.
  * - frontend.php: shortcode, enlaces de acceso/registro y estilos.
+ * - actualizar.php: petición que trae el stock actual sin pasar por caché.
+ * - fuente-api.php: consulta del stock a la API de inventario.
  * - auth.php:     guarda el producto de origen y redirige tras el login.
  */
 require_once LUC_SP_PATH . 'includes/stock.php';
 require_once LUC_SP_PATH . 'includes/icons.php';
 require_once LUC_SP_PATH . 'includes/frontend.php';
+require_once LUC_SP_PATH . 'includes/actualizar.php';
 require_once LUC_SP_PATH . 'includes/auth.php';
+require_once LUC_SP_PATH . 'includes/fuente-api.php';
 
 add_action('plugins_loaded', __NAMESPACE__ . '\\boot');
 
@@ -74,6 +88,17 @@ function boot()
         'luc_stock_privado',
         __NAMESPACE__ . '\\render_shortcode'
     );
+
+    /*
+     * Petición que hace el JavaScript en cada carga para traer el stock
+     * actual, con sesión y sin sesión. Ver includes/actualizar.php.
+     */
+    add_action('wp_ajax_' . ACCION_STOCK, __NAMESPACE__ . '\\responder_stock');
+    add_action('wp_ajax_nopriv_' . ACCION_STOCK, __NAMESPACE__ . '\\responder_stock');
+
+    // El stock sale de la API de inventario. Ver includes/fuente-api.php.
+    add_filter('luc_stock_cantidad', __NAMESPACE__ . '\\cantidad_desde_api', 10, 2);
+    add_filter('luc_stock_estado', __NAMESPACE__ . '\\estado_desde_api', 10, 4);
 
     /*
      * Flujo de vuelta al producto después de iniciar sesión:

@@ -22,6 +22,32 @@ function enqueue_assets()
         );
     }
 
+    /*
+     * Script que pide el stock actual en cada carga. En las páginas de
+     * producto se carga siempre; en el resto, lo encola el shortcode.
+     */
+    wp_register_script(
+        'luc-stock-actualizar',
+        LUC_SP_URL . 'assets/stock-actualizar.js',
+        [],
+        LUC_SP_VERSION,
+        true
+    );
+
+    wp_localize_script(
+        'luc-stock-actualizar',
+        'lucStockActualizar',
+        [
+            'url'        => admin_url('admin-ajax.php'),
+            'accion'     => ACCION_STOCK,
+            'textoError' => 'Stock no disponible ahora',
+        ]
+    );
+
+    if (is_product()) {
+        wp_enqueue_script('luc-stock-actualizar');
+    }
+
     if (! apply_filters('luc_stock_cargar_js', true)) {
         return;
     }
@@ -89,14 +115,6 @@ function render_shortcode($atts = [])
         'luc_stock_privado'
     );
 
-    /*
-     * Flujo del shortcode:
-     * 1. Resolver el producto indicado por id o el producto actual.
-     * 2. Decidir si el usuario tiene permiso para ver el stock.
-     * 3. Calcular la cantidad y el estado.
-     * 4. Preparar los textos y los enlaces del estado invitado.
-     * 5. Renderizar templates/stock-privado.php.
-     */
     $producto = producto_actual(absint($atts['id']));
 
     if (! $producto instanceof \WC_Product) {
@@ -104,14 +122,56 @@ function render_shortcode($atts = [])
     }
 
     /*
+     * El ID viaja en la petición del JavaScript, que no tiene el contexto
+     * de la página para saber cuál es el producto actual.
+     */
+    $atts['id'] = $producto->get_id();
+
+    wp_enqueue_script('luc-stock-actualizar');
+
+    return envolver_actualizable(
+        html_stock($atts, $producto, false),
+        $atts,
+        usuario_puede_ver($producto)
+    );
+}
+
+/**
+ * Indica si el usuario actual puede ver el stock del producto.
+ */
+function usuario_puede_ver(\WC_Product $producto)
+{
+    /*
      * Permite decidir quién puede ver el stock
      * (por ejemplo, limitarlo a un rol de cliente B2B).
      */
-    $logueado = (bool) apply_filters(
+    return (bool) apply_filters(
         'luc_stock_usuario_puede_ver',
         is_user_logged_in(),
         $producto
     );
+}
+
+/**
+ * Genera el HTML del stock para el usuario actual.
+ *
+ * Flujo:
+ * 1. Decidir si el usuario tiene permiso para ver el stock.
+ * 2. Calcular la cantidad y el estado (solo si $consultar es true).
+ * 3. Preparar los textos y los enlaces del estado invitado.
+ * 4. Renderizar templates/stock-privado.php.
+ *
+ * @param array       $atts      Atributos del shortcode.
+ * @param \WC_Product $producto  Producto a consultar.
+ * @param bool        $consultar true en la petición AJAX. Con false no se
+ *                               consulta el stock y se pinta el estado
+ *                               «cargando»: es el HTML que puede acabar
+ *                               en la caché de página.
+ * @return string
+ */
+function html_stock(array $atts, \WC_Product $producto, $consultar)
+{
+    $logueado = usuario_puede_ver($producto);
 
     /*
      * La cantidad solo se calcula para usuarios con permiso:
@@ -119,11 +179,20 @@ function render_shortcode($atts = [])
      */
     $cantidad = null;
 
-    if ($logueado && atributo_es_si($atts['cantidad'])) {
-        $cantidad = cantidad_disponible($producto);
-    }
+    if ($logueado && ! $consultar) {
+        $estado = 'cargando';
+    } else {
+        if ($logueado) {
+            $cantidad = cantidad_disponible($producto);
+        }
 
-    $estado = estado_stock($logueado, $producto, $cantidad);
+        $estado = estado_stock($logueado, $producto, $cantidad);
+
+        // Con cantidad="no" se muestra el estado, pero no la cifra.
+        if ('con-cantidad' === $estado && ! atributo_es_si($atts['cantidad'])) {
+            $estado = 'disponible';
+        }
+    }
 
     $clases = array_unique(
         apply_filters(

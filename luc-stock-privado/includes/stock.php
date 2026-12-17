@@ -99,8 +99,23 @@ function cantidad_disponible(\WC_Product $producto)
  * Estado que define las clases CSS y el texto mostrado.
  *
  * Valores: invitado | con-cantidad | disponible | bajo-pedido | agotado.
+ * La API de inventario añade sin-datos, y el HTML inicial usa cargando.
+ *
+ * El filtro luc_stock_estado permite cambiar el estado calculado (por
+ * ejemplo, para decidirlo a partir de una cantidad que viene de otra
+ * fuente y no de WooCommerce).
  */
 function estado_stock($logueado, \WC_Product $producto, $cantidad = null)
+{
+    $estado = calcular_estado_stock($logueado, $producto, $cantidad);
+
+    return apply_filters('luc_stock_estado', $estado, $logueado, $producto, $cantidad);
+}
+
+/**
+ * Cálculo del estado a partir del stock de WooCommerce.
+ */
+function calcular_estado_stock($logueado, \WC_Product $producto, $cantidad = null)
 {
     if (! $logueado) {
         return 'invitado';
@@ -130,6 +145,8 @@ function texto_por_estado($estado, \WC_Product $producto)
         'disponible'  => 'Disponible',
         'bajo-pedido' => 'Disponible bajo pedido',
         'agotado'     => 'Agotado',
+        'sin-datos'   => 'Stock no disponible ahora',
+        'cargando'    => 'Consultando stock…',
     ];
 
     $texto = $textos[$estado] ?? $textos['agotado'];

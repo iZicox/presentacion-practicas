@@ -128,6 +128,47 @@ WordPress, el plugin la usará automáticamente aunque no pongas
 La página de acceso debe estar en el mismo dominio que la tienda: el
 destino se guarda en una cookie de ese dominio.
 
+## Stock actualizado en cada recarga
+
+El HTML de la página no lleva la cifra de stock. En cada carga, el
+navegador la pide aparte a `admin-ajax.php`, que no se cachea, y mientras
+tanto se muestra «Consultando stock…». Así el dato es siempre actual
+aunque la página del producto esté en caché.
+
+Los visitantes sin sesión también hacen esa petición, pero reciben el
+aviso con los enlaces, nunca el stock.
+
+Al actualizar el plugin, **purga la caché una vez**: las páginas guardadas
+antes no incluyen el script. Si un plugin de optimización retrasa el
+JavaScript hasta que el usuario interactúa, excluye `stock-actualizar.js`.
+
+## API de inventario
+
+El stock es el campo `total` que devuelve la API del sistema de inventario
+para el **SKU** del producto en WooCommerce. El stock de WooCommerce no se
+usa.
+
+El token se define en `wp-config.php`, encima de la línea
+`/* That's all, stop editing! */`. No lo escribas en el plugin ni lo subas
+al repositorio:
+
+```php
+define('LUC_SP_API_TOKEN', 'tu-token');
+```
+
+Opcionalmente, para usar otra dirección (por ejemplo, en local):
+
+```php
+define('LUC_SP_API_URL', 'http://127.0.0.1:8787/api/wordpress/stock/sku/');
+```
+
+- `total` mayor que 0 muestra la cantidad; 0 muestra «Agotado».
+- En productos variables se suma el stock del SKU de cada variación, con
+  una consulta por SKU.
+- Si falta el token o el SKU, o la API falla, se muestra «Stock no
+  disponible ahora». El motivo queda en **WooCommerce → Estado →
+  Registros**, en `luc-stock-privado`.
+
 ## Atributos del shortcode
 
 | Atributo | Por defecto | Descripción |
@@ -197,6 +238,7 @@ Dentro de `.luc-stock__valor` cambia el contenido según el caso:
 | Con sesión y cifra | `luc-stock--logueado luc-stock--con-cantidad` | `span.luc-stock__cantidad` + `span.luc-stock__unidad` |
 | Con sesión, disponible | `luc-stock--logueado luc-stock--disponible` | `span.luc-stock__estado` con modificador `--disponible` |
 | Con sesión, bajo pedido | `luc-stock--logueado luc-stock--bajo-pedido` | `span.luc-stock__estado` con modificador `--bajo-pedido` |
+| Con sesión, sin respuesta de la API | `luc-stock--logueado luc-stock--sin-datos` | `span.luc-stock__estado` con modificador `--sin-datos` |
 | Con sesión, agotado | `luc-stock--logueado luc-stock--agotado` | `span.luc-stock__estado` con modificador `--agotado` |
 
 El atributo `data-estado` repite el estado para selectores CSS o JavaScript.
@@ -225,7 +267,8 @@ add_filter('luc_stock_cargar_css', '__return_false');
 | Filtro | Descripción |
 | --- | --- |
 | `luc_stock_usuario_puede_ver` | Decidir quién puede ver el stock (por ejemplo, un rol B2B) |
-| `luc_stock_cantidad` | Sustituir la fuente del dato (por ejemplo, el stock del ERP) |
+| `luc_stock_cantidad` | Sustituir la fuente del dato (por ejemplo, el stock del ERP). Recibe la cantidad de WooCommerce o `null` si el producto no gestiona stock |
+| `luc_stock_estado` | Cambiar el estado calculado (`con-cantidad`, `disponible`, `bajo-pedido`, `agotado`) a partir de la cantidad final |
 | `luc_stock_etiqueta` | Cambiar la etiqueta |
 | `luc_stock_texto_invitado` | Cambiar el mensaje para visitantes |
 | `luc_stock_texto_login` | Cambiar el texto del enlace de acceso |
@@ -235,7 +278,7 @@ add_filter('luc_stock_cargar_css', '__return_false');
 | `luc_stock_clases` | Añadir o quitar clases del contenedor |
 | `luc_stock_html` | Reemplazar por completo el HTML |
 | `luc_stock_cargar_css` | Activar o desactivar los estilos base |
-| `luc_stock_cargar_js` | Activar o desactivar el JavaScript que guarda el producto de origen |
+| `luc_stock_cargar_js` | Activar o desactivar el JavaScript que guarda el producto de origen (no afecta al que actualiza el stock) |
 
 ## Notas
 
@@ -262,10 +305,10 @@ add_filter('luc_stock_cargar_css', '__return_false');
   formulario de Mi cuenta de WooCommerce). Un sistema de login externo
   que no cree la cookie de autenticación de WordPress no podrá
   redirigir al producto.
-- Con caché de página completa (WP Rocket, LiteSpeed, APO de Cloudflare),
-  excluye a los usuarios con sesión de la caché para no servirles la
-  versión de visitante.
-- En productos variables se suman las cantidades de las variaciones que
-  gestionan stock.
+- Con caché de página completa (WP Rocket, LiteSpeed, APO de Cloudflare)
+  no hace falta excluir las páginas de producto: ver
+  [Stock actualizado en cada recarga](#stock-actualizado-en-cada-recarga).
+- El editor de Elementor puede quedarse en «Consultando stock…»: usa la
+  vista previa.
 - El plugin no oculta el stock que WooCommerce muestra por defecto en la
   plantilla; eso se ajusta por CSS o en la propia plantilla.
